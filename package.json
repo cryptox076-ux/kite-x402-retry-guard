@@ -1,0 +1,24 @@
+{
+  "name": "kite-x402-retry-guard",
+  "version": "0.1.0",
+  "description": "Offline guard that inspects Kite x402 payment challenges before an agent retries a paid call.",
+  "type": "module",
+  "license": "MIT",
+  "engines": {
+    "node": ">=22"
+  },
+  "bin": {
+    "kite-x402-retry-guard": "./src/cli.ts"
+  },
+  "scripts": {
+    "test": "node --experimental-strip-types --test tests/*.test.ts",
+    "inspect": "node --experimental-strip-types src/cli.ts"
+  },
+  "files": [
+    "src",
+    "README.md",
+    "LICENSE",
+    "CHANGELOG.md",
+    "docs"
+  ]
+}
