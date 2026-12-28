@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.0 - 2026-12-28
+
+- Parse recorded payment attempts: challenge summary, payer, nonce, outcome (`challenged`, `submitted`, `settled`, `failed`, `unknown`) and an optional settlement transaction hash.
+- Reject malformed attempt records, unknown fields, invalid payer or nonce, and signed attempts that omit the payer or nonce.
+- Normalize payer, nonce, payee and transaction hex to lowercase for later nonce-reuse checks.
+- Add the `attempt --file` CLI command and unit tests for valid and malformed records.
+
 ## 0.1.0 - 2026-12-27
 
 - Decode x402 v2 `PAYMENT-REQUIRED` headers offline.

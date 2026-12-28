@@ -6,7 +6,8 @@
 
 - `src/networks.ts` — Kite mainnet and testnet identifiers, settlement assets, symbols, and decimals.
 - `src/challenge.ts` — strict base64 decoding of an x402 v2 `PAYMENT-REQUIRED` header and per-entry classification.
-- `src/cli.ts` — `inspect` command. Reads `--header` or `--file` and prints JSON.
+- `src/attempt.ts` — validates one recorded payment attempt and summarizes the selected challenge entry.
+- `src/cli.ts` — `inspect` command (`--header` or `--file`) and `attempt` command (`--file`). Both print JSON.
 
 ## Challenge flow
 
@@ -17,4 +18,13 @@
 
 ## Later milestones
 
-Attempt records, nonce reuse, expiry, and settlement matching will consume this inspection result. They are not part of this milestone.
+## Attempt records
+
+1. Parse JSON and reject unknown fields.
+2. Require an outcome from `challenged`, `submitted`, `settled`, `failed`, `unknown`.
+3. Decode `challenge` with the challenge inspector and select `acceptIndex` (default 0).
+4. `submitted`, `settled` and `failed` require a valid payer and nonce, and the selected entry must be a valid Kite payment. `challenged` may record a non-Kite entry so the history shows why no payment was made.
+5. A transaction hash is accepted only on `settled` attempts.
+6. Payer, nonce, payee and transaction hex are lowercased.
+
+Nonce reuse, expiry, and settlement matching will consume these records. They are not part of this milestone.
