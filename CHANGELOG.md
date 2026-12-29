@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.0 - 2026-12-29
+
+- Detect reuse of the same payer nonce across recorded attempts, scoped to network and token asset and independent of hexadecimal case.
+- Fail closed on invalid attempts and incomplete payer/nonce pairs.
+- Add `ledger --file` with an optional `--candidate` attempt, an example and unit tests.
+
 ## 0.2.0 - 2026-12-28
 
 - Parse recorded payment attempts: challenge summary, payer, nonce, outcome (`challenged`, `submitted`, `settled`, `failed`, `unknown`) and an optional settlement transaction hash.

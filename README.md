@@ -13,7 +13,7 @@ The check is local. It does not call an RPC, a facilitator, or a wallet, and it 
 
 ## Why this exists
 
-A retry is unsafe when the challenge is not a Kite challenge, when the advertised asset does not belong to that Kite network, or when the header is malformed. Day 2 records individual attempts. Later milestones add nonce reuse and settlement evidence so a retry does not pay twice. Day 1 implements the challenge inspection those later checks depend on.
+A retry is unsafe when the challenge is not a Kite challenge, when the advertised asset does not belong to that Kite network, or when the header is malformed. Day 2 records individual attempts, and Day 3 detects nonce reuse across them. Later milestones add retry decisions and settlement evidence so a retry does not pay twice. Day 1 implements the challenge inspection those later checks depend on.
 
 ## Requirements
 
@@ -62,6 +62,26 @@ Exit codes:
 - `2` the header was decoded but no Kite payment option passed
 - `1` usage error
 
+Audit a JSON array of recorded attempts for nonce reuse:
+
+```sh
+node --experimental-strip-types src/cli.ts ledger --file ./examples/ledger-reuse.json
+node --experimental-strip-types src/cli.ts ledger --file ./history.json --candidate ./next-attempt.json
+```
+
+The ledger groups attempts by Kite network, token asset, payer and nonce, ignoring
+hexadecimal case. Different payers, or the same payer on different networks, may
+use the same nonce without a conflict. Reuse is reported for every outcome,
+including `failed`, because a local failure record does not prove that a signed
+authorization can no longer be used.
+
+`ledger` exits `0` when no reuse is found in a complete, valid ledger, `2` when
+reuse is found or the ledger is invalid or incomplete, and `1` for a usage or file
+error. A record with neither payer nor nonce is counted in `withoutNonce`.
+A history record with only one of them makes the audit incomplete. A candidate
+must contain both. The ledger accepts up to 5000 attempts and 4 MiB. A clean
+ledger means only that no nonce reuse was found; it is not a retry decision.
+
 ## Tests
 
 ```sh
@@ -74,8 +94,8 @@ The network IDs and asset addresses are the Kite x402 constants used by [gokite-
 
 ## Limits
 
-- It inspects x402 v2 `PAYMENT-REQUIRED` headers and single attempt records only.
-- It does not verify signatures, query settlement, detect nonce reuse, or decide a retry from prior attempts yet.
+- It inspects x402 v2 `PAYMENT-REQUIRED` headers, single attempt records and nonce ledgers only.
+- It does not verify signatures, query settlement, or decide a retry from prior attempts yet. The nonce ledger sees only the records supplied to it.
 - A passing report means the challenge advertises a Kite payment option. It does not mean a payment settled.
 
 ## License
