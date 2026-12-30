@@ -8,7 +8,10 @@
 - `src/challenge.ts` — strict base64 decoding of an x402 v2 `PAYMENT-REQUIRED` header and per-entry classification.
 - `src/attempt.ts` — validates one recorded payment attempt and summarizes the selected challenge entry.
 - `src/ledger.ts` — validates a history of attempts and detects repeated payer nonces within the same network and token asset.
-- `src/cli.ts` — `inspect` command (`--header` or `--file`), `attempt` command (`--file`) and `ledger` command (`--file`, optional `--candidate`). All print JSON.
+- `src/decide.ts` — allows or denies a retry for one paid call.
+- `src/cli.ts` — `inspect` command (`--header` or `--file`), `attempt` command (`--file`) and `ledger` command (`--file`, optional `--candidate`). It also runs `decide --file <path> --nonce <nonce>`. All print JSON.
+
+
 
 ## Challenge flow
 
@@ -34,5 +37,13 @@
 4. If a candidate is supplied, look it up in the same history.
 5. Invalid attempts take precedence in the result code, followed by nonce reuse and incomplete records. All available findings remain in the report.
 
-Expiry, retry decisions and settlement matching are later milestones.
+## Retry decision
+
+1. Validate every record in the complete history of one paid call. Invalid input denies the retry.
+2. Deny if any attempt is `settled`, then if any is `unknown`, then if any is `submitted`. The report lists all such blocking attempts.
+3. Require at least one `failed` attempt.
+4. Require a valid proposed nonce that has not appeared anywhere in that history. Comparing across all payers and networks in the same call is deliberately conservative.
+5. An allowed decision returns the payer, network and asset of the latest failed attempt and the normalized new nonce.
+
+Expiry and settlement matching are later milestones.
 

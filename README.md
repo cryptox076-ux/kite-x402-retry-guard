@@ -13,7 +13,7 @@ The check is local. It does not call an RPC, a facilitator, or a wallet, and it 
 
 ## Why this exists
 
-A retry is unsafe when the challenge is not a Kite challenge, when the advertised asset does not belong to that Kite network, or when the header is malformed. Day 2 records individual attempts, and Day 3 detects nonce reuse across them. Later milestones add retry decisions and settlement evidence so a retry does not pay twice. Day 1 implements the challenge inspection those later checks depend on.
+A retry is unsafe when the challenge is not a Kite challenge, when the advertised asset does not belong to that Kite network, or when the header is malformed. The tool records individual attempts and detects nonce reuse across them. It allows a retry only after a recorded failure, and only with a nonce that does not appear in that call's history. Later milestones add expiry checks and settlement evidence.
 
 ## Requirements
 
@@ -82,6 +82,29 @@ A history record with only one of them makes the audit incomplete. A candidate
 must contain both. The ledger accepts up to 5000 attempts and 4 MiB. A clean
 ledger means only that no nonce reuse was found; it is not a retry decision.
 
+Decide whether one paid call may be retried:
+
+§§§sh
+node --experimental-strip-types src/cli.ts decide --file ./examples/decide-failed.json --nonce 0xEFEFEFEFEFEFEFEFEFEFEFEFEFEFEFEFEFEFEFEFEFEFEFEFEFEFEFEFEFEFEFEF
+```
+
+Pass a JSON array containing **every** recorded attempt for one paid call, in
+recording order, and the nonce proposed for the retry. A retry is allowed only
+when at least one attempt is recorded as `failed` and none is `settled`,
+`unknown` or `submitted`. A later failure does not override an earlier blocking
+outcome. `submitted` is blocked because that payment may still settle.
+Unsigned `challenged` records do not block a retry, but they never permit one by
+themselves.
+
+The proposed nonce must be `0x` followed by 64 hex characters and must differ
+from every nonce recorded in the history, ignoring hexadecimal case. An allowed
+decision names the payer, network and asset of the latest failed attempt.
+Invalid or malformed history is denied.
+
+`decide` exits `0` for `allow`, `2` for `deny`, and `1` for a usage or file error.
+Record the retry as `submitted` before sending it. The CLI does not reserve a
+nonce or send a payment.
+
 ## Tests
 
 ```sh
@@ -94,8 +117,8 @@ The network IDs and asset addresses are the Kite x402 constants used by [gokite-
 
 ## Limits
 
-- It inspects x402 v2 `PAYMENT-REQUIRED` headers, single attempt records and nonce ledgers only.
-- It does not verify signatures, query settlement, or decide a retry from prior attempts yet. The nonce ledger sees only the records supplied to it.
+- It inspects x402 v2 `PAYMENT-REQUIRED` headers, single attempt records and nonce ledgers, and decides offline whether a retry is allowed.
+- It does not verify signatures or query settlement. Nonce checks and retry decisions see only the records supplied to them; expiry and changes to the price or payee are not checked yet.
 - A passing report means the challenge advertises a Kite payment option. It does not mean a payment settled.
 
 ## License

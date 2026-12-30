@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import { readFileSync, statSync } from "node:fs";
+import { decideRetry } from "./decide.ts";
 import { checkNonceLedger } from "./ledger.ts";
 import { inspectPaymentRequired } from "./challenge.ts";
 import { parseAttemptRecord } from "./attempt.ts";
@@ -9,6 +10,7 @@ const usage = `Usage:
   kite-x402-retry-guard inspect --file <path>
   kite-x402-retry-guard attempt --file <path>
   kite-x402-retry-guard ledger --file <path> [--candidate <path>]
+  kite-x402-retry-guard decide --file <path> --nonce <nonce>
   kite-x402-retry-guard --help
 
 Inspects an x402 v2 PAYMENT-REQUIRED header offline and reports whether any
@@ -72,6 +74,30 @@ if (args[0] === "ledger") {
   const ledgerReport = checkNonceLedger(history, candidate);
   console.log(JSON.stringify(ledgerReport, null, 2));
   process.exit(ledgerReport.ok ? 0 : 2);
+}
+
+if (args[0] === "decide") {
+  let historyPath: string | undefined;
+  let proposedNonce: string | undefined;
+  for (let i = 1; i < args.length; i += 2) {
+    const flag = args[i];
+    const value = args[i + 1];
+    if (!value || value.startsWith("--")) fail(usage);
+    if (flag === "--file" && historyPath === undefined) historyPath = value;
+    else if (flag === "--nonce" && proposedNonce === undefined) proposedNonce = value;
+    else fail(usage);
+  }
+  if (historyPath === undefined || proposedNonce === undefined) fail(usage);
+  let history: string;
+  try {
+    if (statSync(historyPath).size > 4 * 1024 * 1024) fail("history file is too large.", 2);
+    history = readFileSync(historyPath, "utf8");
+  } catch {
+    fail("Cannot read history file.");
+  }
+  const decision = decideRetry(history, proposedNonce);
+  console.log(JSON.stringify(decision, null, 2));
+  process.exit(decision.ok ? 0 : 2);
 }
 
 if (args[0] !== "inspect") fail(usage);

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.0 - 2026-12-30
+
+- Allow a retry only after a recorded failure and with a nonce absent from that call's history.
+- Deny retries for settled, unknown or submitted attempts and for invalid history.
+- Add `decide --file --nonce`, an example and tests.
+
 ## 0.3.0 - 2026-12-29
 
 - Detect reuse of the same payer nonce across recorded attempts, scoped to network and token asset and independent of hexadecimal case.
