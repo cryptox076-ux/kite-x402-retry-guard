@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.5.0 - 2026-12-31
+
+- Record an optional `receivedAt` timestamp on payment attempts and reject invalid or timezone-less timestamps.
+- Add time-aware retry decisions using the selected challenge's `maxTimeoutSeconds` and an explicit `asOf`; challenges expire at the exact deadline.
+- Support a separately received unsigned retry challenge while preserving all payment-outcome and nonce-reuse rules.
+- Add `decide --as-of [--retry-challenge ...]` and `expiry --file --as-of`; require `--as-of` in the CLI for otherwise allowed histories with receipt times.
+- Add expiry examples, boundary tests and documentation.
+
 ## 0.4.0 - 2026-12-30
 
 - Allow a retry only after a recorded failure and with a nonce absent from that call's history.

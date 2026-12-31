@@ -1,4 +1,5 @@
 import { parseAttemptRecord, type AttemptCode, type AttemptRecord, type AttemptOutcome } from "./attempt.ts";
+import type { ExpiryCode, ExpiryReport } from "./expiry.ts";
 
 export type RetryCode =
   | "retry_allowed"
@@ -10,7 +11,10 @@ export type RetryCode =
   | "invalid_nonce"
   | "invalid_json"
   | "invalid_history"
-  | "invalid_attempt";
+  | "invalid_attempt"
+  | Exclude<ExpiryCode, "challenge_active">
+  | "challenge_network_mismatch"
+  | "as_of_required";
 
 export interface DecisionReference {
   index: number;
@@ -27,6 +31,8 @@ export interface RetryDecision {
   totalAttempts: number;
   blockers: DecisionReference[];
   errors: Array<{ index: number; code: AttemptCode; detail: string }>;
+  expiry?: ExpiryReport;
+  expirySource?: "latest_attempt" | "retry_challenge";
   retry?: { payer: string; nonce: string; network: string; asset: string };
 }
 

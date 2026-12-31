@@ -13,7 +13,7 @@ The check is local. It does not call an RPC, a facilitator, or a wallet, and it 
 
 ## Why this exists
 
-A retry is unsafe when the challenge is not a Kite challenge, when the advertised asset does not belong to that Kite network, or when the header is malformed. The tool records individual attempts and detects nonce reuse across them. It allows a retry only after a recorded failure, and only with a nonce that does not appear in that call's history. Later milestones add expiry checks and settlement evidence.
+A retry is unsafe when the challenge is not a Kite challenge, when the advertised asset does not belong to that Kite network, or when the header is malformed. The tool records individual attempts and detects nonce reuse across them. It allows a retry only after a recorded failure, and only with a nonce that does not appear in that call's history. It also rejects expired challenges when the caller supplies an evaluation time. Later milestones add settlement evidence.
 
 ## Requirements
 
@@ -52,6 +52,7 @@ An attempt record is a JSON object:
 | `payer` | for `submitted`, `settled`, `failed` | Non-zero 20-byte address that signed |
 | `nonce` | for `submitted`, `settled`, `failed` | EIP-3009 nonce, `0x` plus 64 hex characters |
 | `transaction` | no, `settled` only | Settlement transaction hash |
+| `receivedAt` | for time-aware checks | When the agent received the challenge, as an ISO 8601 timestamp with timezone |
 | `id` | no | Local label, 1-128 characters from `A-Z a-z 0-9 . _ : -` |
 
 Unknown fields are rejected. Hex values are normalized to lowercase. `attempt` exits `0` for a valid record, `2` for a rejected record, and `1` for a usage or file error.
@@ -84,7 +85,7 @@ ledger means only that no nonce reuse was found; it is not a retry decision.
 
 Decide whether one paid call may be retried:
 
-§§§sh
+```sh
 node --experimental-strip-types src/cli.ts decide --file ./examples/decide-failed.json --nonce 0xEFEFEFEFEFEFEFEFEFEFEFEFEFEFEFEFEFEFEFEFEFEFEFEFEFEFEFEFEFEFEFEF
 ```
 
@@ -105,6 +106,44 @@ Invalid or malformed history is denied.
 Record the retry as `submitted` before sending it. The CLI does not reserve a
 nonce or send a payment.
 
+## Challenge expiry
+
+An x402 challenge advertises `maxTimeoutSeconds`, but it does not say when the agent
+received it. Store that local receipt time in the attempt record's optional
+`receivedAt` field. Always pass an explicit evaluation time when checking freshness:
+
+```sh
+node --experimental-strip-types src/cli.ts decide --file ./examples/decide-expiry.json --nonce 0xEFEFEFEFEFEFEFEFEFEFEFEFEFEFEFEFEFEFEFEFEFEFEFEFEFEFEFEFEFEFEFEF --as-of 2026-12-31T00:00:30Z
+node --experimental-strip-types src/cli.ts expiry --file ./attempt.json --as-of 2026-12-31T00:00:30Z
+node --experimental-strip-types src/cli.ts decide --file ./history.json --nonce <nonce> --as-of 2026-12-31T00:02:00Z --retry-challenge ./new-challenge-attempt.json
+```
+
+A challenge for the selected `acceptIndex` is active from `receivedAt` (inclusive)
+until `receivedAt + maxTimeoutSeconds` (exclusive). At the exact expiry instant it
+is expired. A time before `receivedAt` is also rejected. Both `receivedAt` and `asOf`
+must be ISO 8601 timestamps with `Z` or a UTC offset, for example
+`2026-12-31T08:00:00+08:00`. Fractional seconds may have up to three digits.
+Reports normalize timestamps to UTC. The tool never substitutes the system clock.
+
+By default, `decide --as-of` checks the **last** attempt in the supplied history.
+If that challenge expired, obtain a new challenge and either append its unsigned
+`challenged` record to the history or pass a file containing that one record with
+`--retry-challenge`. The new challenge must use the same network and asset as the
+latest failed attempt. A fresh challenge does not override settled, submitted or
+unknown payments, or permit a reused nonce. A time-aware decision denies when
+`receivedAt` is missing or a timestamp is invalid.
+
+`expiry` checks one attempt record and exits `0` when its challenge is active, `2` when
+it is not active or the input is invalid, and `1` for a usage or file error.
+Library callers use `decideFreshRetry(history, nonce, asOf, retryChallenge?)` or
+`checkChallengeExpiry(attempt, asOf)` from `src/expiry.ts`.
+
+For compatibility, the CLI still accepts `decide` without `--as-of` for legacy
+histories that contain no `receivedAt` fields. **That legacy decision does not check
+expiry.** If any record contains `receivedAt`, an otherwise allowed CLI decision
+requires `--as-of`. The library function `decideRetry` remains a history-and-nonce
+check only.
+
 ## Tests
 
 ```sh
@@ -118,7 +157,8 @@ The network IDs and asset addresses are the Kite x402 constants used by [gokite-
 ## Limits
 
 - It inspects x402 v2 `PAYMENT-REQUIRED` headers, single attempt records and nonce ledgers, and decides offline whether a retry is allowed.
-- It does not verify signatures or query settlement. Nonce checks and retry decisions see only the records supplied to them; expiry and changes to the price or payee are not checked yet.
+- It does not verify signatures or query settlement. Nonce checks and retry decisions see only the records supplied to them; changes to the price or payee are not checked yet.
+- Expiry relies on the receipt time and evaluation time supplied by the caller. Expiration is not evidence that a previous payment failed.
 - A passing report means the challenge advertises a Kite payment option. It does not mean a payment settled.
 
 ## License

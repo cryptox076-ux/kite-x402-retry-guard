@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import { readFileSync, statSync } from "node:fs";
-import { decideRetry } from "./decide.ts";
+import { decideRetry, type RetryDecision } from "./decide.ts";
+import { checkChallengeExpiry, decideFreshRetry } from "./expiry.ts";
 import { checkNonceLedger } from "./ledger.ts";
 import { inspectPaymentRequired } from "./challenge.ts";
 import { parseAttemptRecord } from "./attempt.ts";
@@ -10,7 +11,8 @@ const usage = `Usage:
   kite-x402-retry-guard inspect --file <path>
   kite-x402-retry-guard attempt --file <path>
   kite-x402-retry-guard ledger --file <path> [--candidate <path>]
-  kite-x402-retry-guard decide --file <path> --nonce <nonce>
+  kite-x402-retry-guard decide --file <path> --nonce <nonce> [--as-of <timestamp> [--retry-challenge <path>]]
+  kite-x402-retry-guard expiry --file <path> --as-of <timestamp>
   kite-x402-retry-guard --help
 
 Inspects an x402 v2 PAYMENT-REQUIRED header offline and reports whether any
@@ -76,18 +78,49 @@ if (args[0] === "ledger") {
   process.exit(ledgerReport.ok ? 0 : 2);
 }
 
+function loadExpiryFile(path: string): string {
+  try {
+    if (statSync(path).size > 128 * 1024) fail("challenge record file is too large.", 2);
+    return readFileSync(path, "utf8");
+  } catch {
+    return fail("Cannot read challenge record file.");
+  }
+}
+
+if (args[0] === "expiry") {
+  let recordPath: string | undefined;
+  let asOf: string | undefined;
+  for (let i = 1; i < args.length; i += 2) {
+    const flag = args[i];
+    const value = args[i + 1];
+    if (!value || value.startsWith("--")) fail(usage);
+    if (flag === "--file" && recordPath === undefined) recordPath = value;
+    else if (flag === "--as-of" && asOf === undefined) asOf = value;
+    else fail(usage);
+  }
+  if (recordPath === undefined || asOf === undefined) fail(usage);
+  const expiry = checkChallengeExpiry(loadExpiryFile(recordPath), asOf);
+  console.log(JSON.stringify(expiry, null, 2));
+  process.exit(expiry.ok ? 0 : 2);
+}
+
 if (args[0] === "decide") {
   let historyPath: string | undefined;
   let proposedNonce: string | undefined;
+  let asOf: string | undefined;
+  let retryChallengePath: string | undefined;
   for (let i = 1; i < args.length; i += 2) {
     const flag = args[i];
     const value = args[i + 1];
     if (!value || value.startsWith("--")) fail(usage);
     if (flag === "--file" && historyPath === undefined) historyPath = value;
     else if (flag === "--nonce" && proposedNonce === undefined) proposedNonce = value;
+    else if (flag === "--as-of" && asOf === undefined) asOf = value;
+    else if (flag === "--retry-challenge" && retryChallengePath === undefined) retryChallengePath = value;
     else fail(usage);
   }
   if (historyPath === undefined || proposedNonce === undefined) fail(usage);
+  if (retryChallengePath !== undefined && asOf === undefined) fail(usage);
   let history: string;
   try {
     if (statSync(historyPath).size > 4 * 1024 * 1024) fail("history file is too large.", 2);
@@ -95,7 +128,23 @@ if (args[0] === "decide") {
   } catch {
     fail("Cannot read history file.");
   }
-  const decision = decideRetry(history, proposedNonce);
+  let decision: RetryDecision;
+  if (asOf !== undefined) {
+    const retryChallenge = retryChallengePath === undefined ? undefined : loadExpiryFile(retryChallengePath);
+    decision = decideFreshRetry(history, proposedNonce, asOf, retryChallenge);
+  } else {
+    decision = decideRetry(history, proposedNonce);
+    if (decision.ok) {
+      const records = JSON.parse(history.charCodeAt(0) === 0xfeff ? history.slice(1) : history) as Record<string, unknown>[];
+      if (records.some((record) => Object.hasOwn(record, "receivedAt"))) {
+        decision.ok = false;
+        decision.decision = "deny";
+        decision.code = "as_of_required";
+        decision.detail = "this history records challenge receipt times; supply --as-of";
+        delete decision.retry;
+      }
+    }
+  }
   console.log(JSON.stringify(decision, null, 2));
   process.exit(decision.ok ? 0 : 2);
 }

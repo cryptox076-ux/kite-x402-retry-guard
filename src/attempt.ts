@@ -1,5 +1,6 @@
 import { inspectPaymentRequired, type ChallengeCode } from "./challenge.ts";
 import type { KiteNetwork } from "./networks.ts";
+import { parseTimestamp } from "./time.ts";
 
 export const ATTEMPT_OUTCOMES = [
   "challenged",
@@ -19,7 +20,8 @@ export type AttemptCode =
   | "invalid_payer"
   | "invalid_nonce"
   | "invalid_outcome"
-  | "invalid_transaction";
+  | "invalid_transaction"
+  | "invalid_timestamp";
 
 export interface AttemptChallengeSummary {
   code: ChallengeCode;
@@ -38,6 +40,7 @@ export interface AttemptRecord {
   nonce?: string;
   outcome: AttemptOutcome;
   transaction?: string;
+  receivedAt?: string;
 }
 
 export interface AttemptInspection {
@@ -62,6 +65,7 @@ const ALLOWED_FIELDS = new Set([
   "nonce",
   "outcome",
   "transaction",
+  "receivedAt",
 ]);
 const MAX_RECORD_BYTES = 128 * 1024;
 
@@ -78,7 +82,7 @@ function reject(code: AttemptCode, detail: string): AttemptInspection {
  *
  * Required: `challenge` (the base64 PAYMENT-REQUIRED header the agent saw) and
  * `outcome`. Optional: `id`, `acceptIndex` (which accepts entry was chosen,
- * default 0), `payer`, `nonce`, and `transaction`.
+ * default 0), `payer`, `nonce`, `transaction`, and `receivedAt`.
  *
  * A submitted, settled, or failed attempt must name the payer and nonce that
  * were signed, because later nonce-reuse checks depend on them. A settled
@@ -166,6 +170,18 @@ export function parseAttemptRecord(text: string): AttemptInspection {
     transaction = body.transaction.toLowerCase();
   }
 
+  let receivedAt: string | undefined;
+  if ("receivedAt" in body) {
+    const received = parseTimestamp(body.receivedAt);
+    if (received === undefined) {
+      return reject(
+        "invalid_timestamp",
+        "receivedAt must be an ISO 8601 timestamp with Z or an explicit UTC offset",
+      );
+    }
+    receivedAt = new Date(received).toISOString();
+  }
+
   const challenge: AttemptChallengeSummary = {
     code: entry.code,
     ...(entry.kite ? { kite: entry.kite } : {}),
@@ -189,6 +205,7 @@ export function parseAttemptRecord(text: string): AttemptInspection {
       ...(nonce ? { nonce } : {}),
       outcome,
       ...(transaction ? { transaction } : {}),
+      ...(receivedAt !== undefined ? { receivedAt } : {}),
     },
   };
 }

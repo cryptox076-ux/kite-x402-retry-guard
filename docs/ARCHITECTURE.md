@@ -45,5 +45,13 @@
 4. Require a valid proposed nonce that has not appeared anywhere in that history. Comparing across all payers and networks in the same call is deliberately conservative.
 5. An allowed decision returns the payer, network and asset of the latest failed attempt and the normalized new nonce.
 
-Expiry and settlement matching are later milestones.
+## Challenge expiry
+
+1. An attempt may record `receivedAt`, normalized to UTC after strict ISO 8601 validation.
+2. The interval starts at receipt and ends exclusively at receipt plus the selected entry's `maxTimeoutSeconds`.
+3. `decideFreshRetry` first applies the existing history and nonce rules, preserving their denial reasons.
+4. It then checks the last history record, or a separately supplied unsigned `challenged` record, against the caller's `asOf`.
+5. Missing receipt times, future receipt times, expired challenges, unrepresentable deadlines and network or asset mismatches deny the retry.
+
+Amount and payee consistency and settlement matching are later milestones.
 
