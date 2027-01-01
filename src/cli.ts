@@ -1,17 +1,19 @@
 #!/usr/bin/env node
 import { readFileSync, statSync } from "node:fs";
-import { decideRetry, type RetryDecision } from "./decide.ts";
-import { checkChallengeExpiry, decideFreshRetry } from "./expiry.ts";
+import type { RetryDecision } from "./decide.ts";
+import { checkChallengeExpiry } from "./expiry.ts";
 import { checkNonceLedger } from "./ledger.ts";
 import { inspectPaymentRequired } from "./challenge.ts";
 import { parseAttemptRecord } from "./attempt.ts";
+import { comparePaymentTerms, decideConsistentRetry } from "./consistency.ts";
 
 const usage = `Usage:
   kite-x402-retry-guard inspect --header <base64>
   kite-x402-retry-guard inspect --file <path>
   kite-x402-retry-guard attempt --file <path>
   kite-x402-retry-guard ledger --file <path> [--candidate <path>]
-  kite-x402-retry-guard decide --file <path> --nonce <nonce> [--as-of <timestamp> [--retry-challenge <path>]]
+  kite-x402-retry-guard decide --file <path> --nonce <nonce> [--as-of <timestamp> [--retry-challenge <path>]] [--allow-lower-amount]
+  kite-x402-retry-guard compare --file <path> [--retry-challenge <path>] [--allow-lower-amount]
   kite-x402-retry-guard expiry --file <path> --as-of <timestamp>
   kite-x402-retry-guard --help
 
@@ -104,14 +106,49 @@ if (args[0] === "expiry") {
   process.exit(expiry.ok ? 0 : 2);
 }
 
+if (args[0] === "compare") {
+  let historyPath: string | undefined;
+  let retryChallengePath: string | undefined;
+  let allowLowerAmount = false;
+  for (let i = 1; i < args.length; i++) {
+    const flag = args[i];
+    if (flag === "--allow-lower-amount" && !allowLowerAmount) {
+      allowLowerAmount = true;
+      continue;
+    }
+    const value = args[++i];
+    if (!value || value.startsWith("--")) fail(usage);
+    if (flag === "--file" && historyPath === undefined) historyPath = value;
+    else if (flag === "--retry-challenge" && retryChallengePath === undefined) retryChallengePath = value;
+    else fail(usage);
+  }
+  if (historyPath === undefined) fail(usage);
+  let history: string;
+  try {
+    if (statSync(historyPath).size > 4 * 1024 * 1024) fail("history file is too large.", 2);
+    history = readFileSync(historyPath, "utf8");
+  } catch {
+    fail("Cannot read history file.");
+  }
+  const candidate = retryChallengePath === undefined ? undefined : loadExpiryFile(retryChallengePath);
+  const comparison = comparePaymentTerms(history, candidate, { allowLowerAmount });
+  console.log(JSON.stringify(comparison, null, 2));
+  process.exit(comparison.ok ? 0 : 2);
+}
+
 if (args[0] === "decide") {
   let historyPath: string | undefined;
   let proposedNonce: string | undefined;
   let asOf: string | undefined;
   let retryChallengePath: string | undefined;
-  for (let i = 1; i < args.length; i += 2) {
+  let allowLowerAmount = false;
+  for (let i = 1; i < args.length; i++) {
     const flag = args[i];
-    const value = args[i + 1];
+    if (flag === "--allow-lower-amount" && !allowLowerAmount) {
+      allowLowerAmount = true;
+      continue;
+    }
+    const value = args[++i];
     if (!value || value.startsWith("--")) fail(usage);
     if (flag === "--file" && historyPath === undefined) historyPath = value;
     else if (flag === "--nonce" && proposedNonce === undefined) proposedNonce = value;
@@ -129,20 +166,21 @@ if (args[0] === "decide") {
     fail("Cannot read history file.");
   }
   let decision: RetryDecision;
-  if (asOf !== undefined) {
-    const retryChallenge = retryChallengePath === undefined ? undefined : loadExpiryFile(retryChallengePath);
-    decision = decideFreshRetry(history, proposedNonce, asOf, retryChallenge);
-  } else {
-    decision = decideRetry(history, proposedNonce);
-    if (decision.ok) {
-      const records = JSON.parse(history.charCodeAt(0) === 0xfeff ? history.slice(1) : history) as Record<string, unknown>[];
-      if (records.some((record) => Object.hasOwn(record, "receivedAt"))) {
-        decision.ok = false;
-        decision.decision = "deny";
-        decision.code = "as_of_required";
-        decision.detail = "this history records challenge receipt times; supply --as-of";
-        delete decision.retry;
-      }
+  const retryChallenge = retryChallengePath === undefined ? undefined : loadExpiryFile(retryChallengePath);
+  // The CLI enforces payment-term consistency on every retry decision.
+  decision = decideConsistentRetry(history, proposedNonce, {
+    allowLowerAmount,
+    ...(asOf !== undefined ? { asOf } : {}),
+    ...(retryChallenge !== undefined ? { retryChallenge } : {}),
+  });
+  if (asOf === undefined && decision.ok) {
+    const records = JSON.parse(history.charCodeAt(0) === 0xfeff ? history.slice(1) : history) as Record<string, unknown>[];
+    if (records.some((record) => Object.hasOwn(record, "receivedAt"))) {
+      decision.ok = false;
+      decision.decision = "deny";
+      decision.code = "as_of_required";
+      decision.detail = "this history records challenge receipt times; supply --as-of";
+      delete decision.retry;
     }
   }
   console.log(JSON.stringify(decision, null, 2));

@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.6.0 - 2027-01-01
+
+- Compare amount, payee, network and asset against the first recorded challenge for a paid call.
+- CLI `decide` now denies retries when payment terms changed. Existing outcome, nonce and expiry denials retain priority.
+- Add `--allow-lower-amount` to permit only price decreases, and add the standalone `compare` command.
+- Add a price-change example, tests and documentation.
+
 ## 0.5.0 - 2026-12-31
 
 - Record an optional `receivedAt` timestamp on payment attempts and reject invalid or timezone-less timestamps.

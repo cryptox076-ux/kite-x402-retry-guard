@@ -9,6 +9,7 @@
 - `src/attempt.ts` — validates one recorded payment attempt and summarizes the selected challenge entry.
 - `src/ledger.ts` — validates a history of attempts and detects repeated payer nonces within the same network and token asset.
 - `src/decide.ts` — allows or denies a retry for one paid call.
+- `src/consistency.ts` — compares payment terms with the first recorded challenge and applies that check to retry decisions.
 - `src/cli.ts` — `inspect` command (`--header` or `--file`), `attempt` command (`--file`) and `ledger` command (`--file`, optional `--candidate`). It also runs `decide --file <path> --nonce <nonce>`. All print JSON.
 
 
@@ -53,5 +54,13 @@
 4. It then checks the last history record, or a separately supplied unsigned `challenged` record, against the caller's `asOf`.
 5. Missing receipt times, future receipt times, expired challenges, unrepresentable deadlines and network or asset mismatches deny the retry.
 
-Amount and payee consistency and settlement matching are later milestones.
+## Payment terms consistency
+
+1. `comparePaymentTerms` validates the whole history and any separate unsigned retry challenge.
+2. Every later challenge is compared with the first recorded challenge.
+3. `decideConsistentRetry` runs the existing decision first and preserves any earlier denial.
+4. The default policy requires exact terms. An optional policy permits lower amounts on the same network and asset.
+5. The CLI `decide` command always applies this combined decision. `compare` only reports term differences.
+
+Settlement matching is a later milestone.
 

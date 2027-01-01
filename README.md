@@ -144,6 +144,38 @@ expiry.** If any record contains `receivedAt`, an otherwise allowed CLI decision
 requires `--as-of`. The library function `decideRetry` remains a history-and-nonce
 check only.
 
+## Payment terms consistency
+
+`decide` also compares every recorded challenge, and any separate
+`--retry-challenge`, with the **first** record in the history. The network,
+asset, amount and payee must remain the same. The first record stays the baseline
+even if later records changed, so a gradual change cannot replace the original
+terms. A changed timeout is allowed; expiry is checked separately.
+Payee addresses are compared without regard to hexadecimal case.
+
+```sh
+node --experimental-strip-types src/cli.ts compare --file ./examples/decide-expiry.json --retry-challenge ./examples/retry-price-change.json
+node --experimental-strip-types src/cli.ts decide --file ./examples/decide-expiry.json --nonce 0xEFEFEFEFEFEFEFEFEFEFEFEFEFEFEFEFEFEFEFEFEFEFEFEFEFEFEFEFEFEFEFEF --as-of 2026-12-31T00:02:30Z --retry-challenge ./examples/retry-price-change.json
+```
+
+Both example commands exit with code `2`: the new challenge doubles the price.
+Add `--allow-lower-amount` to either command to permit a price decrease. It still
+reports the decrease and never permits a higher price or a different payee.
+Amount differences are exact integer strings in atomic token units.
+
+The decision includes a `terms` report. Existing denials for settled or uncertain
+payments, nonce reuse and expiry keep their original codes. Otherwise, a changed
+payee returns `payee_changed`, a changed network or asset returns
+`challenge_network_mismatch`, and a changed amount returns `amount_changed`.
+Invalid or non-Kite terms also deny the retry.
+`compare` exits `0` for consistent terms, `2` for differences or invalid input,
+and `1` for a usage or file error.
+
+Library callers use `decideConsistentRetry(history, nonce, options)` or
+`comparePaymentTerms(history, retryChallenge?, policy?)` from
+`src/consistency.ts`. The earlier `decideRetry` and `decideFreshRetry` functions
+retain their previous, narrower checks.
+
 ## Tests
 
 ```sh
@@ -157,7 +189,7 @@ The network IDs and asset addresses are the Kite x402 constants used by [gokite-
 ## Limits
 
 - It inspects x402 v2 `PAYMENT-REQUIRED` headers, single attempt records and nonce ledgers, and decides offline whether a retry is allowed.
-- It does not verify signatures or query settlement. Nonce checks and retry decisions see only the records supplied to them; changes to the price or payee are not checked yet.
+- It does not verify signatures or query settlement. Nonce checks and retry decisions see only the records supplied to them.
 - Expiry relies on the receipt time and evaluation time supplied by the caller. Expiration is not evidence that a previous payment failed.
 - A passing report means the challenge advertises a Kite payment option. It does not mean a payment settled.
 

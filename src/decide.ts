@@ -1,5 +1,6 @@
 import { parseAttemptRecord, type AttemptCode, type AttemptRecord, type AttemptOutcome } from "./attempt.ts";
 import type { ExpiryCode, ExpiryReport } from "./expiry.ts";
+import type { TermsCode, TermsReport } from "./consistency.ts";
 
 export type RetryCode =
   | "retry_allowed"
@@ -14,7 +15,8 @@ export type RetryCode =
   | "invalid_attempt"
   | Exclude<ExpiryCode, "challenge_active">
   | "challenge_network_mismatch"
-  | "as_of_required";
+  | "as_of_required"
+  | Exclude<TermsCode, "terms_consistent" | "challenge_network_mismatch">;
 
 export interface DecisionReference {
   index: number;
@@ -33,6 +35,7 @@ export interface RetryDecision {
   errors: Array<{ index: number; code: AttemptCode; detail: string }>;
   expiry?: ExpiryReport;
   expirySource?: "latest_attempt" | "retry_challenge";
+  terms?: TermsReport;
   retry?: { payer: string; nonce: string; network: string; asset: string };
 }
 
