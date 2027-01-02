@@ -10,6 +10,7 @@
 - `src/ledger.ts` — validates a history of attempts and detects repeated payer nonces within the same network and token asset.
 - `src/decide.ts` — allows or denies a retry for one paid call.
 - `src/consistency.ts` — compares payment terms with the first recorded challenge and applies that check to retry decisions.
+- `src/settlement.ts` — matches caller-supplied settlement evidence and separates live evidence from simulated evidence.
 - `src/cli.ts` — `inspect` command (`--header` or `--file`), `attempt` command (`--file`) and `ledger` command (`--file`, optional `--candidate`). It also runs `decide --file <path> --nonce <nonce>`. All print JSON.
 
 
@@ -62,5 +63,11 @@
 4. The default policy requires exact terms. An optional policy permits lower amounts on the same network and asset.
 5. The CLI `decide` command always applies this combined decision. `compare` only reports term differences.
 
-Settlement matching is a later milestone.
+## Settlement evidence
+
+1. Validate the history and every supplied evidence entry. Each entry declares `live` or `simulated`.
+2. Link evidence by transaction hash, or by payer and nonce when no transaction hash was recorded.
+3. Compare payment terms and optional identifiers, and report duplicate, ambiguous and mismatched entries.
+4. `decideRetryWithEvidence` can add a denial. It never overrides an existing denial, and simulated evidence does not change a live decision.
+5. No RPC is called; the source label is not independently verified.
 

@@ -6,14 +6,16 @@ import { checkNonceLedger } from "./ledger.ts";
 import { inspectPaymentRequired } from "./challenge.ts";
 import { parseAttemptRecord } from "./attempt.ts";
 import { comparePaymentTerms, decideConsistentRetry } from "./consistency.ts";
+import { decideRetryWithEvidence, matchSettlementEvidence } from "./settlement.ts";
 
 const usage = `Usage:
   kite-x402-retry-guard inspect --header <base64>
   kite-x402-retry-guard inspect --file <path>
   kite-x402-retry-guard attempt --file <path>
   kite-x402-retry-guard ledger --file <path> [--candidate <path>]
-  kite-x402-retry-guard decide --file <path> --nonce <nonce> [--as-of <timestamp> [--retry-challenge <path>]] [--allow-lower-amount]
+  kite-x402-retry-guard decide --file <path> --nonce <nonce> [--as-of <timestamp> [--retry-challenge <path>]] [--allow-lower-amount] [--evidence <path>]
   kite-x402-retry-guard compare --file <path> [--retry-challenge <path>] [--allow-lower-amount]
+  kite-x402-retry-guard settlement --file <path> --evidence <path>
   kite-x402-retry-guard expiry --file <path> --as-of <timestamp>
   kite-x402-retry-guard --help
 
@@ -136,7 +138,52 @@ if (args[0] === "compare") {
   process.exit(comparison.ok ? 0 : 2);
 }
 
+function loadEvidenceFile(path: string): string {
+  try {
+    if (statSync(path).size > 4 * 1024 * 1024) fail("evidence file is too large.", 2);
+    return readFileSync(path, "utf8");
+  } catch {
+    return fail("Cannot read evidence file.");
+  }
+}
+
+if (args[0] === "settlement") {
+  let historyPath: string | undefined;
+  let evidencePath: string | undefined;
+  for (let i = 1; i < args.length; i += 2) {
+    const flag = args[i];
+    const value = args[i + 1];
+    if (!value || value.startsWith("--")) fail(usage);
+    if (flag === "--file" && historyPath === undefined) historyPath = value;
+    else if (flag === "--evidence" && evidencePath === undefined) evidencePath = value;
+    else fail(usage);
+  }
+  if (historyPath === undefined || evidencePath === undefined) fail(usage);
+  let history: string;
+  try {
+    if (statSync(historyPath).size > 4 * 1024 * 1024) fail("history file is too large.", 2);
+    history = readFileSync(historyPath, "utf8");
+  } catch {
+    fail("Cannot read history file.");
+  }
+  // Also accept a single attempt object, as used by the attempt command.
+  try {
+    const parsed: unknown = JSON.parse(history.charCodeAt(0) === 0xfeff ? history.slice(1) : history);
+    if (parsed !== null && typeof parsed === "object" && !Array.isArray(parsed)) {
+      // Preserve the original text when a top-level object is not a valid attempt.
+      const check = parseAttemptRecord(history);
+      if (check.ok) history = "[" + (history.charCodeAt(0) === 0xfeff ? history.slice(1) : history) + "]";
+    }
+  } catch {
+    // The matcher reports invalid JSON.
+  }
+  const settlement = matchSettlementEvidence(history, loadEvidenceFile(evidencePath));
+  console.log(JSON.stringify(settlement, null, 2));
+  process.exit(settlement.ok ? 0 : 2);
+}
+
 if (args[0] === "decide") {
+  let evidencePath: string | undefined;
   let historyPath: string | undefined;
   let proposedNonce: string | undefined;
   let asOf: string | undefined;
@@ -154,6 +201,7 @@ if (args[0] === "decide") {
     else if (flag === "--nonce" && proposedNonce === undefined) proposedNonce = value;
     else if (flag === "--as-of" && asOf === undefined) asOf = value;
     else if (flag === "--retry-challenge" && retryChallengePath === undefined) retryChallengePath = value;
+    else if (flag === "--evidence" && evidencePath === undefined) evidencePath = value;
     else fail(usage);
   }
   if (historyPath === undefined || proposedNonce === undefined) fail(usage);
@@ -182,6 +230,11 @@ if (args[0] === "decide") {
       decision.detail = "this history records challenge receipt times; supply --as-of";
       delete decision.retry;
     }
+  }
+  if (evidencePath !== undefined) {
+    const withEvidence = decideRetryWithEvidence(history, proposedNonce, loadEvidenceFile(evidencePath), decision);
+    console.log(JSON.stringify(withEvidence, null, 2));
+    process.exit(withEvidence.ok ? 0 : 2);
   }
   console.log(JSON.stringify(decision, null, 2));
   process.exit(decision.ok ? 0 : 2);

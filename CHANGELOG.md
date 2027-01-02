@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.7.0 - 2027-01-02
+
+- Match optional offline settlement evidence against recorded transaction hashes, networks, assets, amounts and payees.
+- Report live and simulated evidence separately without claiming on-chain verification.
+- Add `settlement --file --evidence` and optional `decide --evidence`; successful live settlement evidence blocks retries.
+- Add a simulated evidence example, unit tests and CLI tests.
+
 ## 0.6.0 - 2027-01-01
 
 - Compare amount, payee, network and asset against the first recorded challenge for a paid call.

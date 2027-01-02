@@ -13,7 +13,7 @@ The check is local. It does not call an RPC, a facilitator, or a wallet, and it 
 
 ## Why this exists
 
-A retry is unsafe when the challenge is not a Kite challenge, when the advertised asset does not belong to that Kite network, or when the header is malformed. The tool records individual attempts and detects nonce reuse across them. It allows a retry only after a recorded failure, and only with a nonce that does not appear in that call's history. It also rejects expired challenges when the caller supplies an evaluation time. Later milestones add settlement evidence.
+A retry is unsafe when the challenge is not a Kite challenge, when the advertised asset does not belong to that Kite network, or when the header is malformed. The tool records individual attempts and detects nonce reuse across them. It allows a retry only after a recorded failure, and only with a nonce that does not appear in that call's history. It also rejects expired challenges when the caller supplies an evaluation time. It can also compare supplied settlement evidence with recorded attempts.
 
 ## Requirements
 
@@ -175,6 +175,43 @@ Library callers use `decideConsistentRetry(history, nonce, options)` or
 `comparePaymentTerms(history, retryChallenge?, policy?)` from
 `src/consistency.ts`. The earlier `decideRetry` and `decideFreshRetry` functions
 retain their previous, narrower checks.
+
+## Optional settlement evidence
+
+Compare previously collected settlement evidence with a recorded attempt or a
+history array, without calling an RPC:
+
+```sh
+node --experimental-strip-types src/cli.ts settlement --file ./examples/attempt-settled.json --evidence ./examples/settlement-evidence.json
+node --experimental-strip-types src/cli.ts decide --file ./history.json --nonce <nonce> --evidence ./evidence.json
+```
+
+Evidence is a JSON array. Each entry requires `source` (`live` or `simulated`),
+`transaction`, `status` (`success` or `failed`), `network`, `asset`, `amount`
+(atomic token units) and `payTo`. Optional fields are `payer`, `nonce`,
+`attemptIndex` and `settledAt`. Unknown fields are rejected.
+
+An entry is linked by the transaction hash recorded on a settled attempt.
+When the attempt has no transaction hash, the entry must include both the payer
+and nonce to link to it. An explicit zero-based `attemptIndex` selects an attempt,
+but does not bypass these linking requirements. Linked entries must agree on the
+network, asset, exact amount and payee. Duplicate entries and ambiguous links are
+reported as conflicts.
+
+Every report separates `live` and `simulated` evidence. Both labels come from
+the caller, and `independentlyVerified` is always false. The bundled example is
+simulated. `settlement` exits `0` only when live evidence matches and every
+settled attempt has matching live evidence. Simulated-only, missing, incomplete
+or conflicting evidence exits `2`; usage and file errors exit `1`.
+
+With `decide --evidence`, a successful live payment or conflicting live evidence
+denies the retry. Invalid evidence also denies it. Valid simulated evidence is
+reported but does not change the live decision. Evidence never turns an existing
+denial into permission to retry. Without `--evidence`, `decide` behaves as before.
+
+Library callers use `matchSettlementEvidence(history, evidence)`, which takes two
+JSON arrays, or `decideRetryWithEvidence(history, nonce, evidence)` from
+`src/settlement.ts`.
 
 ## Tests
 
